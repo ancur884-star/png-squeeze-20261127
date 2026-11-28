@@ -588,6 +588,32 @@ function pngOfForm(width, height, form, idat) {
  * change the bytes written.
  */
 export function encodePng(rgba, width, height) {
+  return encodePngWith(rgba, width, height, null);
+}
+
+/** True when `stream` inflates to exactly `data`: a validated zlib stream of it. */
+function inflatesTo(stream, data) {
+  let back;
+  try {
+    back = inflateSync(stream);
+  } catch {
+    return false;
+  }
+  if (back.length !== data.length) return false;
+  for (let i = 0; i < data.length; i++) if (back[i] !== data[i]) return false;
+  return true;
+}
+
+/**
+ * Like encodePng, but `deflateExtra` (when given) is one more compressor to
+ * try on the winner's filtered bytes: a function (data) => Uint8Array, or
+ * null when it cannot answer. Its stream is used only when it inflates
+ * back to exactly the winner's filtered bytes and is smaller than the best
+ * JS stream, so a bad extra compressor can never corrupt an answer. The
+ * entry passes the WASM optimal-parse encoder here; the JS level-9 streams
+ * stay as the fallback, so the entry always answers.
+ */
+export function encodePngWith(rgba, width, height, deflateExtra) {
   const debug = process.env.PNG_SQUEEZE_DEBUG === '1';
   const log = debug ? [] : null;
   const t0 = debug ? performance.now() : 0;
@@ -604,8 +630,24 @@ export function encodePng(rgba, width, height) {
       idatSettings = finals[finals.length - 1].settings;
     }
   }
+  let extraBytes = null;
+  if (deflateExtra !== null && deflateExtra !== undefined) {
+    let stream = null;
+    try {
+      stream = deflateExtra(winner.data);
+    } catch {
+      stream = null;
+    }
+    if (stream !== null && stream !== undefined) {
+      extraBytes = stream.length;
+      if (stream.length < idat.length && inflatesTo(stream, winner.data)) {
+        idat = new Uint8Array(stream.buffer, stream.byteOffset, stream.length);
+        idatSettings = 'extra deflate';
+      }
+    }
+  }
   if (debug) {
-    console.error(`[squeeze] screen ${Math.round(t1 - t0)}ms final ${Math.round(performance.now() - t1)}ms winner ct=${winner.form.colourType} choice=${String(winner.choice)} screenBytes=${winner.bytes} final=${idat.length} (${idatSettings})`);
+    console.error(`[squeeze] screen ${Math.round(t1 - t0)}ms final ${Math.round(performance.now() - t1)}ms winner ct=${winner.form.colourType} choice=${String(winner.choice)} screenBytes=${winner.bytes} final=${idat.length} (${idatSettings})${extraBytes === null ? '' : ` extra=${extraBytes}`}`);
     for (const row of log) console.error(`[squeeze]   ct=${row.colourType} choice=${row.choice} bytes=${row.bytes}`);
     for (const f of finals) console.error(`[squeeze]   final ${f.settings}: ${f.bytes}`);
   }

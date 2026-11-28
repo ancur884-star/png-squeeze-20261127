@@ -1,0 +1,18 @@
+[package]
+name = "png-wasm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "png_encoder"
+path = "src/lib.rs"
+# cdylib for the wasm32 entry build; rlib so the native test harness can
+# link the same code.
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
